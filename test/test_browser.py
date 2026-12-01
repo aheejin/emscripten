@@ -3743,9 +3743,11 @@ Module["preRun"] = () => {
   def test_pthread_64bit_cxx11_atomics(self, opt):
     self.btest_exit('pthread/test_pthread_64bit_cxx11_atomics.cpp', cflags=opt)
 
-  # Test c++ std::thread::hardware_concurrency()
+  # Test that -sPTHREAD_POOL_SIZE= can be given a string that is evaluated as an expression, and test c++ std::thread::hardware_concurrency() API.
   def test_pthread_hardware_concurrency(self):
-    self.btest_exit('pthread/test_pthread_hardware_concurrency.cpp', cflags=['-O2', '-pthread', '-sPTHREAD_POOL_SIZE=navigator.hardwareConcurrency'])
+    # Cap the pool at 32 Workers, since preloading one Worker per core on a machine
+    # with e.g. 256 cores can hang if browser doesn't allow that many parallel Workers.
+    self.btest_exit('pthread/test_pthread_hardware_concurrency.cpp', cflags=['-O2', '-pthread', '-sPTHREAD_POOL_SIZE=Math.min(navigator.hardwareConcurrency,32)'])
 
   # Test that we error if not ALLOW_BLOCKING_ON_MAIN_THREAD
   def test_pthread_main_thread_blocking_wait(self):
@@ -4740,7 +4742,7 @@ Module["preRun"] = () => {
     needed_api = 'mainScriptUrlOrBlob,locateFile'
     default_api = 'canvas,monitorRunDependencies,onAbort,onExit,postRun,print,printErr,setStatus'
 
-    self.set_setting('INCOMING_MODULE_JS_API', ','.join([needed_api, default_api]))
+    self.set_setting('INCOMING_MODULE_JS_API', f'{needed_api},{default_api}')
     js_name = 'hello_thread_with_loader.%s' % ('mjs' if es6 else 'js')
     if es6:
       self.cflags += ['-sEXPORT_ES6']
@@ -5567,6 +5569,25 @@ Module["preRun"] = () => {
   # Note: doesn't need audio hardware (and has no AW code that tests 2GB or wasm64)
   def test_audio_worklet_worker(self):
     self.btest_exit('webaudio/audioworklet_worker.c', cflags=['-sAUDIO_WORKLET', '-sWASM_WORKERS'])
+
+  # Tests that an audioworklet starts up in all -sTEXTDECODER modes when using
+  # UTF8ToString(), UTF16ToString() and UTF32ToString(), and that they also work
+  # in the audioworklet, except with -sTEXTDECODER=2 which requires TextDecoder,
+  # which the audioworklet does not have.
+  # (-sTEXTDECODER=0 is no longer supported.)
+  @parameterized({
+    '1': (1,),
+    '2': (2,),
+  })
+  def test_audio_worklet_text_decoder(self, textdecoder):
+    cflags = ['-sAUDIO_WORKLET', '-sWASM_WORKERS', f'-sTEXTDECODER={textdecoder}']
+    if textdecoder == 2:
+      # Mute the warning about "If you need string marshalling in Audio Worklets, build with -sTEXTDECODER=1."
+      # for the purposes of this test.
+      cflags += ['-Wno-js-compiler']
+    else:
+      cflags += ['-DDECODE_IN_WORKLET=1']
+    self.btest_exit('webaudio/audioworklet_textdecoder.c', cflags=cflags)
 
   # Tests that posting functions between the main thread and the audioworklet thread works
   @parameterized({
