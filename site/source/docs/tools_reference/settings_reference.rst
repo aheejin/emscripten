@@ -252,7 +252,7 @@ ALLOW_MEMORY_GROWTH
 If false, we abort with an error if we try to allocate more memory than
 we can (INITIAL_MEMORY). If true, we will grow the memory arrays at
 runtime, seamlessly and dynamically.
-See https://code.google.com/p/v8/issues/detail?id=3907 regarding
+See https://crbug.com/v8/3907 regarding
 memory growth performance in chrome.
 Note that growing memory means we replace the JS typed array views, as
 once created they cannot be resized. (In wasm we can grow the Memory, but
@@ -359,6 +359,9 @@ GLOBAL_BASE
 Where global data begins; the start of static memory.
 A GLOBAL_BASE of 1024 or above is useful for optimizing load/store offsets,
 as it enables the --low-memory-unused pass
+When the stack is placed first, which is the default in unoptimized builds
+and can be requested with ``-Wl,--stack-first``, the global data instead
+begins right after the stack, and this setting is ignored.
 
 Default value: 1024
 
@@ -881,7 +884,7 @@ LEGACY_GL_EMULATION
 
 Includes code to emulate various desktop GL features. Incomplete but useful
 in some cases, see
-http://kripken.github.io/emscripten-site/docs/porting/multimedia_and_graphics/OpenGL-support.html
+https://emscripten.org/docs/porting/multimedia_and_graphics/OpenGL-support.html
 
 Default value: false
 

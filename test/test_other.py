@@ -1348,6 +1348,44 @@ f.close()
     self.assert_fail(cmd + ['-fsanitize=address'], 'error: --stack-first is not compatible with asan')
     self.assert_fail(cmd + ['-sGLOBAL_BASE=1024'], 'error: --stack-first is not compatible with -sGLOBAL_BASE')
 
+  @parameterized({
+    # In an unoptimized build the stack comes first, and the static data is
+    # placed right after it.
+    '': ([],),
+    'stack_size': (['-sSTACK_SIZE=1mb'],),
+    'no_stack_first': (['-Wl,--no-stack-first'],),
+    'user_global_base': (['-sGLOBAL_BASE=4096'],),
+    # In an optimized build the static data comes first.
+    'O2': (['-O2'],),
+    'O2_stack_first': (['-O2', '-Wl,--stack-first'],),
+  })
+  def test_global_base(self, args):
+    # Verify that the value of the GLOBAL_BASE setting, as seen by JS library
+    # code, is the address where the linker placed the static data.
+    create_file('lib.js', '''
+      addToLibrary({
+        get_global_base__sig: 'p',
+        get_global_base: () => {{{ GLOBAL_BASE }}},
+      });
+    ''')
+    create_file('main.c', r'''
+      #include <stdio.h>
+
+      extern char __global_base;
+
+      void* get_global_base(void);
+
+      int main() {
+        if (get_global_base() != (void*)&__global_base) {
+          printf("GLOBAL_BASE is %p, but __global_base is %p\n", get_global_base(), (void*)&__global_base);
+          return 1;
+        }
+        puts("ok");
+        return 0;
+      }
+    ''')
+    self.do_runf('main.c', 'ok\n', cflags=['--js-library=lib.js'] + args)
+
   def test_side_module_global_base(self):
     expected = 'emcc: error: GLOBAL_BASE is not compatible with SIDE_MODULE'
     self.assert_fail([EMCC, test_file('hello_world.c'), '-Werror', '-sGLOBAL_BASE=1024', '-sSIDE_MODULE'], expected)
@@ -10765,6 +10803,22 @@ T3:(else) ASSERTIONS >= 2
 T4:ASSERTIONS > 1
 T5:ASSERTIONS
 T6:(else) !ASSERTIONS""", output)
+
+  def test_html_preprocess_minimal_runtime(self):
+    # With MINIMAL_RUNTIME it is a temporary copy of the shell file that gets
+    # preprocessed.  Verify that `<style>` blocks are left alone there too.
+    create_file('shell.html', '''\
+<style>
+#foo {}
+</style>
+#if MINIMAL_RUNTIME
+minimal
+#endif
+{{{ DOWNLOAD_JS_AND_WASM_FILES }}}
+''')
+    self.run_process([EMCC, test_file('hello_world.c'), '-o', 'out.html', '-sMINIMAL_RUNTIME', '--shell-file', 'shell.html'])
+    output = read_file('out.html')
+    self.assertContained('<style>\n#foo {}\n</style>\nminimal\n', output)
 
   def test_shell_file_unused(self):
     create_file('foo.html', '')
