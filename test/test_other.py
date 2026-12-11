@@ -89,7 +89,6 @@ from decorators import (
   is_slow_test,
   no_bun,
   no_deno,
-  no_mac,
   no_windows,
   only_windows,
   parameterize,
@@ -242,10 +241,10 @@ def requires_tool(tool, env_name=None):
         env_var = f'EMTEST_SKIP_{env_name}'
       else:
         env_var = f'EMTEST_SKIP_{tool.upper()}'
+      if utils.get_env_bool(env_var):
+        self.skipTest(f'test requires {tool} and {env_var} is set')
       if not shutil.which(tool):
-        if utils.get_env_bool(env_var):
-          self.skipTest(f'test requires {tool} and {env_var} is set')
-        elif utils.get_env_bool('EMTEST_AUTOSKIP'):
+        if utils.get_env_bool('EMTEST_AUTOSKIP'):
           self.skipTest(f'test requires {tool} (missing in PATH) and EMTEST_AUTOSKIP is set')
         else:
           self.fail(f'{tool} required to run this test.  Use {env_var} to skip')
@@ -276,11 +275,13 @@ def requires_pkg_config(func):
 
   @wraps(func)
   def decorated(self, *args, **kwargs):
+    if utils.get_env_bool('EMTEST_SKIP_PKG_CONFIG'):
+      self.skipTest('test requires pkg-config and EMTEST_SKIP_PKG_CONFIG is set')
     if not shutil.which('pkg-config'):
-      if os.getenv('EMTEST_SKIP_PKG_CONFIG') == '1' or os.getenv('EMTEST_AUTOSKIP') == '1':
-        self.skipTest('test requires pkg-config and EMTEST_SKIP_PKG_CONFIG or EMTEST_AUTOSKIP is set')
+      if utils.get_env_bool('EMTEST_AUTOSKIP'):
+        self.skipTest('test requires pkg-config (missing in PATH) and EMTEST_AUTOSKIP is set')
       else:
-        self.fail('pkg-config is required to run this test')
+        self.fail('pkg-config is required to run this test.  Use EMTEST_SKIP_PKG_CONFIG to skip')
     return func(self, *args, **kwargs)
 
   return decorated
@@ -426,6 +427,26 @@ class other(RunnerCore):
     self.assertContained('wasm-opt', proc.stderr)
     self.assertContained('acorn-optimizer.mjs', proc.stderr)
     self.assertNotExists('a.out.js')
+
+  @parameterized({
+    'bundle': ('0', 'dist', 'tools'),
+    'no_bundle': ('1', 'tools', 'dist'),
+  })
+  def test_emcc_no_bundle(self, env_val, tool_dir, other_dir):
+    create_file('pre.js', '#preprocess\n')
+    create_file('lib.js', 'addToLibrary({});\n')
+    with env_modify({'EMCC_NO_BUNDLE': env_val, 'EMCC_VERBOSE': '1'}):
+      proc = self.run_process([EMCC, '-O3', '--js-library=lib.js', '--extern-pre-js=pre.js', '--preload-file=pre.js', '-sLZ4', test_file('hello_world.c')], stdout=PIPE, stderr=PIPE)
+      self.assertContained(path_from_root(tool_dir, 'compiler.mjs'), proc.stderr)
+      self.assertContained(path_from_root(tool_dir, 'preprocessor.mjs'), proc.stderr)
+      self.assertContained(path_from_root(tool_dir, 'acorn-optimizer.mjs'), proc.stderr)
+      self.assertContained(path_from_root(tool_dir, 'lz4-compress.mjs'), proc.stderr)
+      self.assertNotContained(path_from_root(other_dir, 'compiler.mjs'), proc.stderr)
+      self.assertNotContained(path_from_root(other_dir, 'preprocessor.mjs'), proc.stderr)
+      self.assertNotContained(path_from_root(other_dir, 'acorn-optimizer.mjs'), proc.stderr)
+      self.assertNotContained(path_from_root(other_dir, 'lz4-compress.mjs'), proc.stderr)
+      self.assertContained('Hello, world!', self.run_js('a.out.js'))
+      self.run_process(config.NODE_JS + [shared.js_tool_path('unsafe_optimizations.mjs'), '--test'])
 
   def test_emcc_check(self):
     proc = self.run_process([EMCC, '--check'], stdout=PIPE, stderr=PIPE)
@@ -2404,7 +2425,6 @@ Module['postRun'] = () => {
       side = 'main.cpp'
       main = 'side.cpp'
     else:
-      self.skipTest('https://reviews.llvm.org/D128515')
       side = 'side.cpp'
       main = 'main.cpp'
     self.run_process([
@@ -3244,7 +3264,7 @@ More info: https://emscripten.org
     filename = test_file('js_optimizer', filename)
     expected_file = utils.unsuffixed(filename) + '-output.js'
     # test calling optimizer
-    js = self.run_process(config.NODE_JS + [path_from_root('dist/acorn-optimizer.mjs'), filename] + passes, stdin=PIPE, stdout=PIPE).stdout
+    js = self.run_process(config.NODE_JS + [shared.js_tool_path('acorn-optimizer.mjs'), filename] + passes, stdin=PIPE, stdout=PIPE).stdout
     self.assertFileContents(expected_file, js)
 
   def test_js_optimizer_huge(self):
@@ -3665,6 +3685,19 @@ More info: https://emscripten.org
     self.do_runf('embind/test_return_value_policy.cpp', cflags=['-lembind'])
 
   @parameterized({
+    'function': ('FUNCTION',),
+    'method': ('METHOD',),
+    'class_function': ('CLASS_FUNCTION',),
+    'getter': ('GETTER',),
+    'getter_setter': ('GETTER_SETTER',),
+    'functor_getter': ('FUNCTOR_GETTER',),
+    'smart_ptr': ('SMART_PTR',),
+  })
+  def test_embind_return_value_policy_reference_by_value(self, variant):
+    self.assert_fail([EMXX, '-c', test_file('embind/test_return_value_policy_reference_by_value.cpp'), '-DTEST_' + variant],
+                     'return_value_policy::reference cannot be used when returning by value')
+
+  @parameterized({
     '': (),
     'no_dynamic': ('-sDYNAMIC_EXECUTION=0',),
     'wasm64': ('-m64', '-sDYNAMIC_EXECUTION=0'),
@@ -3722,6 +3755,7 @@ More info: https://emscripten.org
     # make sure synchronous functions in the wasmTable aren't processed with Asyncify.makeAsyncFunction
     self.cflags += [
       '-sJSPI',
+      '-sJSPI_EXPORTS=async1',
       '-sEXPORTED_RUNTIME_METHODS=addFunction,dynCall',
       '-sALLOW_TABLE_GROWTH=1']
     self.do_runf('other/test_jspi_add_function.c', 'done\n')
@@ -5080,18 +5114,14 @@ int main() {
     self.assertContained('Hello, world!', self.run_js('a.out.js'))
 
   @crossplatform
+  @also_with_wasm2js
   @parameterized({
     'O2': (['-O2'],),
     'O3': (['-O3'],),
   })
-  @parameterized({
-    '': (1,),
-    'wasm2js': (0,),
-    'wasm2js_2': (2,),
-  })
   @no_bun('https://github.com/emscripten-core/emscripten/issues/26197')
   @no_deno('https://github.com/emscripten-core/emscripten/issues/26234')
-  def test_symbol_map(self, opts, wasm):
+  def test_symbol_map(self, opts):
     def read_symbol_map(symbols_file):
       symbols = read_file(symbols_file)
       lines = [line.split(':', 1) for line in symbols.splitlines()]
@@ -5138,14 +5168,12 @@ int main() {
   EM_ASM({ _middle() });
 }
 ''')
-    cmd = [EMXX, 'src.cpp', '--emit-symbol-map'] + opts
-    if wasm != 1:
-      cmd.append(f'-sWASM={wasm}')
+    cmd = [EMXX, 'src.cpp', '--emit-symbol-map'] + opts + self.get_cflags()
     self.run_process(cmd)
 
     minified_middle = get_minified_middle('a.out.js.symbols')
     self.assertNotEqual(minified_middle, None, "Missing minified 'middle' function")
-    if wasm:
+    if not self.is_wasm2js():
       # stack traces are standardized enough that we can easily check that the
       # minified name is actually in the output
       stack_trace_reference = 'wasm-function[%s]' % minified_middle
@@ -5157,24 +5185,18 @@ int main() {
         self.assertNotContained(func_start, wat)
 
     # Ensure symbols file type according to `-sWASM=` mode
-    if wasm == 0:
+    if self.is_wasm2js():
       self.assertTrue(is_js_symbol_map('a.out.js.symbols'), 'Primary symbols file should store JS mappings')
-    elif wasm == 1:
+    else:
       self.assertFalse(is_js_symbol_map('a.out.js.symbols'), 'Primary symbols file should store Wasm mappings')
       if '-O2' in opts:
         self.assertFilesMatch(test_file('other/test_symbol_map.O2.symbols'), 'a.out.js.symbols')
       else:
         self.assertFilesMatch(test_file('other/test_symbol_map.O3.symbols'), 'a.out.js.symbols')
-    elif wasm == 2:
-      # special case when both JS and Wasm targets are created
-      minified_middle_2 = get_minified_middle('a.out.wasm.js.symbols')
-      self.assertNotEqual(minified_middle_2, None, "Missing minified 'middle' function")
-      self.assertFalse(is_js_symbol_map('a.out.js.symbols'), 'Primary symbols file should store Wasm mappings')
-      self.assertTrue(is_js_symbol_map('a.out.wasm.js.symbols'), 'Secondary symbols file should store JS mappings')
 
     # check we don't keep unnecessary debug info with wasm2js when emitting
     # a symbol map
-    if wasm == 0:
+    if self.is_wasm2js():
       UNMINIFIED_HEAP8 = 'var HEAP8 = new '
       UNMINIFIED_MIDDLE = 'function middle'
       js = read_file('a.out.js')
@@ -5352,11 +5374,12 @@ int main() {
     ''')
     self.do_runf('src.c', 'read: 0\nfile size is 104\n')
 
-  @no_mac("TODO: investigate different Node FS semantics on Mac")
   @no_windows("TODO: investigate different Node FS semantics on Windows")
   @with_all_fs
   def test_unlink(self):
-    self.do_other_test('test_unlink.cpp')
+    if MACOS and self.get_setting('WASMFS') and ('-DNODEFS' in self.cflags or '-DNODERAWFS' in self.cflags):
+      self.skipTest('TODO: wasmfs+nodefs/noderawfs unlink fails on macOS (test_unlink.c:45)')
+    self.do_other_test('test_unlink.c')
 
   @crossplatform
   def test_argv0_node(self):
@@ -5794,8 +5817,6 @@ __EMSCRIPTEN_MAJOR__ __EMSCRIPTEN_MINOR__ __EMSCRIPTEN_TINY__ EMSCRIPTEN_KEEPALI
 
   @crossplatform
   def test_strftime_zZ(self):
-    if MACOS:
-      self.skipTest('setting LC_ALL is not compatible with macOS python')
 
     tz_lang_infos = [
       {'env': {'LC_ALL': 'en_GB', 'TZ': 'Europe/London'}, 'expected_utc': 'UTC+0100'},
@@ -6430,21 +6451,31 @@ int main(void) {
 
   @crossplatform
   @requires_pthreads
-  @flaky('https://github.com/emscripten-core/emscripten/issues/19683')
-  # The flakiness of this test is very high on macOS, and deno so just disable it
-  # completely in these cases.
-  @no_mac('https://github.com/emscripten-core/emscripten/issues/19683')
-  @no_deno('https://github.com/emscripten-core/emscripten/issues/19683')
   def test_pthread_print_override_modularize(self):
     self.set_setting('EXPORT_NAME', 'Test')
     self.set_setting('PROXY_TO_PTHREAD')
     self.set_setting('EXIT_RUNTIME')
     self.set_setting('MODULARIZE')
     create_file('main.c', '''
+      #include <math.h>
       #include <emscripten/console.h>
+      #include <emscripten/threading.h>
+
+      _Atomic int printed = 0;
+
+      EMSCRIPTEN_KEEPALIVE void on_printed() {
+        printed = 1;
+        emscripten_futex_wake(&printed, 1);
+      }
 
       int main() {
         emscripten_out("Hello, world!");
+        // Wait for the main thread's print handler to run before exiting to
+        // avoid racing between postMessage and exitOnMainThread.
+        // See https://github.com/emscripten-core/emscripten/issues/19683
+        while (!printed) {
+          emscripten_futex_wait(&printed, 0, INFINITY);
+        }
         return 0;
       }
     ''')
@@ -6452,9 +6483,12 @@ int main(void) {
       const Test = require('./test.js');
 
       async function main() {
-        await Test({
+        const instance = await Test({
           // world -> earth
-          print: (text) => console.log(text.replace('world', 'earth'))
+          print: (text) => {
+            console.log(text.replace('world', 'earth'));
+            instance._on_printed();
+          }
         });
       }
       main();
@@ -7868,13 +7902,21 @@ addToLibrary({
     self.node_args += ['--permission', '--allow-fs-read=*', '--allow-fs-write=*']
     self.do_runf('fs/test_nodefs_nofollow.c', 'done\n', cflags=['-lnodefs.js'])
 
-  @with_env_modify({'EMCC_LOGGING': '0'})  # this test assumes no emcc output
-  def test_no_warnings(self):
+  def test_no_output_in_normal_build(self):
+    # use a command that exercises more things, to increase the chance of
+    # warnings and other messages
+    cmd = [EMXX, test_file('hello_libcxx.cpp'), '-Oz']
+
     # build once before to make sure system libs etc. exist
-    self.run_process([EMXX, test_file('hello_libcxx.cpp')])
-    # check that there is nothing in stderr for a regular compile
-    err = self.run_process([EMXX, test_file('hello_libcxx.cpp')], stderr=PIPE).stderr
-    self.assertEqual(err, '')
+    self.run_process(cmd)
+
+    # check that there is nothing in the output for a regular compile (we have
+    # other tests that run with -Werror, but this test also verifies that there
+    # is absolutely nothing in stderr, normally - not warnings nor anything
+    # else)
+    proc = self.run_process(cmd, stdout=PIPE, stderr=PIPE)
+    self.assertEqual(proc.stdout, '')
+    self.assertEqual(proc.stderr, '')
 
   @crossplatform
   def test_dlmalloc_modes(self):
@@ -8069,7 +8111,7 @@ high = 1234
     # no suggestions
     stderr = self.expect_fail([EMCC, test_file('hello_world.c'), '-sCHEEZ'])
     self.assertContained("perhaps a typo in emcc\'s  -sX=Y  notation?", stderr)
-    self.assertContained('(see src/settings.js for valid values)', stderr)
+    self.assertContained('(see --help for more info)', stderr)
     # suggestions do not include renamed legacy settings
     stderr = self.expect_fail([EMCC, test_file('hello_world.c'), '-sZBINARYEN_ASYNC_COMPILATION'])
     self.assertContained("Attempt to set a non-existent setting: 'ZBINARYEN_ASYNC_COMPILATION'", stderr)
@@ -9959,7 +10001,7 @@ end
 
   @also_with_wasmfs
   def test_ioctl_window_size(self):
-      self.do_other_test('test_ioctl_window_size.cpp')
+      self.do_other_test('test_ioctl_window_size.c')
 
   @also_with_wasmfs
   def test_ioctl(self):
@@ -9978,21 +10020,21 @@ end
     self.assertIn(b'done\r\n', output)
 
   def test_fd_closed(self):
-    self.do_other_test('test_fd_closed.cpp')
+    self.do_other_test('test_fd_closed.c')
 
   def test_fflush(self):
     # fflush without the full filesystem won't quite work
-    self.do_other_test('test_fflush.cpp')
+    self.do_other_test('test_fflush.c')
 
   @also_with_wasmfs
   def test_fflush_fs(self):
     # fflush with the full filesystem will flush from libc, but not the JS logging, which awaits a newline
-    self.do_other_test('test_fflush_fs.cpp', cflags=['-sFORCE_FILESYSTEM'])
+    self.do_other_test('test_fflush_fs.c', cflags=['-sFORCE_FILESYSTEM'])
 
   @also_with_noderawfs
   def test_fflush_fs_exit(self):
     # on exit, we can send out a newline as no more code will run
-    self.do_other_test('test_fflush_fs_exit.cpp', cflags=['-sFORCE_FILESYSTEM', '-sEXIT_RUNTIME'])
+    self.do_other_test('test_fflush_fs_exit.c', cflags=['-sFORCE_FILESYSTEM', '-sEXIT_RUNTIME'])
 
   def test_extern_weak(self):
     self.do_other_test('test_extern_weak.c')
@@ -10627,11 +10669,17 @@ console.log(JSON.stringify([0x14, 0x18, 0x1c, 0x20].map((pc) => sm.lookup(pc))))
     self.assertIn(b'somewhere.com/hosted.wasm', read_binary('a.out.wasm'))
 
   @crossplatform
-  def test_dwarf_system_lib(self):
+  @parameterized({
+    '': ('1',),
+    'no_batch': ('0',),
+  })
+  def test_dwarf_system_lib(self, batch_build):
     if config.FROZEN_CACHE:
       self.skipTest("test doesn't work with frozen cache")
-    self.run_process([EMBUILDER, 'build', 'libemmalloc', '--force'])
-    libc = os.path.join(config.CACHE, 'sysroot', 'lib', 'wasm32-emscripten', 'libemmalloc.a')
+    cache_dir = os.path.abspath('cache')
+    with env_modify({'EMCC_BATCH_BUILD': batch_build, 'EM_CACHE': cache_dir}):
+      self.run_process([EMBUILDER, 'build', 'libemmalloc'])
+    libc = os.path.join(cache_dir, 'sysroot', 'lib', 'wasm32-emscripten', 'libemmalloc.a')
     self.assertExists(libc)
 
     dwdump = self.run_process(
@@ -11041,7 +11089,7 @@ _d
     # least to hint at increasing the stack size.
 
     def test(args, expected):
-      self.do_runf('other/test_asyncify_stack_overflow.cpp',
+      self.do_runf('other/test_asyncify_stack_overflow.c',
                    cflags=args,
                    assert_returncode=common.NON_ZERO,
                    regex=True,
@@ -11424,10 +11472,10 @@ int main () {
     self.run_process([EMCC, '-sPRECISE_I64_MATH=2', test_file('hello_world.c')])
 
   def test_jsmath(self):
-    self.run_process([EMXX, test_file('other/jsmath.cpp'), '-Os', '-o', 'normal.js', '--closure', '0'])
+    self.run_process([EMCC, test_file('other/jsmath.c'), '-Os', '-o', 'normal.js', '--closure', '0'])
     normal_js_size = os.path.getsize('normal.js')
     normal_wasm_size = os.path.getsize('normal.wasm')
-    self.run_process([EMXX, test_file('other/jsmath.cpp'), '-Os', '-o', 'jsmath.js', '-sJS_MATH', '--closure', '0'])
+    self.run_process([EMCC, test_file('other/jsmath.c'), '-Os', '-o', 'jsmath.js', '-sJS_MATH', '--closure', '0'])
     jsmath_js_size = os.path.getsize('jsmath.js')
     jsmath_wasm_size = os.path.getsize('jsmath.wasm')
     # js math increases JS size, but decreases wasm, and wins overall
@@ -11900,10 +11948,10 @@ int main(void) {
 
   @also_with_asan
   def test_mmap_and_munmap_anonymous(self):
-    self.do_other_test('test_mmap_and_munmap_anonymous.cpp', cflags=['-sNO_FILESYSTEM'])
+    self.do_other_test('test_mmap_and_munmap_anonymous.c', cflags=['-sNO_FILESYSTEM'])
 
   def test_mmap_memorygrowth(self):
-    self.do_other_test('test_mmap_memorygrowth.cpp', ['-sALLOW_MEMORY_GROWTH'])
+    self.do_other_test('test_mmap_memorygrowth.c', ['-sALLOW_MEMORY_GROWTH'])
 
   @also_with_noderawfs
   def test_mmap_empty(self):
@@ -12570,7 +12618,7 @@ int main(void) {
 
   @also_with_wasmfs
   def test_standalone_syscalls(self):
-    self.run_process([EMXX, test_file('other/test_standalone_syscalls.cpp'), '-o', 'test.wasm'])
+    self.run_process([EMCC, test_file('other/test_standalone_syscalls.c'), '-o', 'test.wasm'])
     expected = read_file(test_file('other/test_standalone_syscalls.out'))
     for engine in config.WASM_ENGINES:
       self.assertContained(expected, self.run_js('test.wasm', engine))
@@ -12966,6 +13014,19 @@ exec "$@"
     self.assertContained('wrapping compiler call: ', stdout)
     self.assertExists('test_hello_world.o')
 
+  @no_windows('relies on a shell script')
+  @with_env_modify({'EM_COMPILER_WRAPPER': './wrapper.sh', 'EM_FORCE_RESPONSE_FILES': '1'})
+  def test_compiler_wrapper_response_file(self):
+    create_file('wrapper.sh', '''\
+#!/bin/sh
+echo "wrapping compiler call: $@"
+exec "$@"
+    ''')
+    make_executable('wrapper.sh')
+    stdout = self.run_process([EMCC, '-c', test_file('core/test_hello_world.c')], stdout=PIPE).stdout
+    self.assertContained(f'wrapping compiler call: {CLANG_CC} @', stdout)
+    self.assertExists('test_hello_world.o')
+
   @requires_tool('ccache')
   @with_env_modify({'EM_COMPILER_WRAPPER': 'ccache'})
   def test_compiler_wrapper_ccache(self):
@@ -13063,6 +13124,12 @@ exec "$@"
   def test_wasm2js_standalone(self):
     self.do_runf_out_file('hello_world.c', cflags=['-sSTANDALONE_WASM', '-sWASM=0', '-Wno-deprecated'])
 
+  def test_wasm_invalid(self):
+    self.assert_fail([EMCC, test_file('hello_world.c'), '-sWASM=2'],
+                     'emcc: error: WASM=2 is no longer supported')
+    self.assert_fail([EMCC, test_file('hello_world.c'), '-sWASM=3'],
+                     'emcc: error: WASM must be 0 or 1')
+
   def test_oformat(self):
     self.run_process([EMCC, test_file('hello_world.c'), '--oformat=wasm', '-o', 'out.foo'])
     self.assertTrue(webassembly.is_wasm('out.foo'))
@@ -13159,7 +13226,7 @@ exec "$@"
 
   @requires_pthreads
   def test_threadprofiler(self):
-    self.run_process([EMCC, test_file('test_threadprofiler.cpp'), '-pthread', '-sPROXY_TO_PTHREAD', '-sEXIT_RUNTIME', '--threadprofiler', '-sASSERTIONS'])
+    self.run_process([EMCC, test_file('test_threadprofiler.c'), '-pthread', '-sPROXY_TO_PTHREAD', '-sEXIT_RUNTIME', '--threadprofiler', '-sASSERTIONS'])
     output = self.run_js('a.out.js')
     self.assertRegex(output, r'Thread "Browser main thread" \(0x.*\) now: running.')
     self.assertRegex(output, r'Thread "Application main thread" \(0x.*\) now: waiting for a futex.')
@@ -13344,7 +13411,7 @@ exec "$@"
   def test_runtime_keepalive(self):
     # Depends on Module['onExit']
     self.set_setting('EXIT_RUNTIME')
-    self.do_other_test('test_runtime_keepalive.cpp')
+    self.do_other_test('test_runtime_keepalive.c')
 
   @crossplatform
   def test_em_js_invalid(self):
@@ -13449,6 +13516,30 @@ exec "$@"
 
     self.run_process(building.get_command_with_possible_response_file([EMCC, 'main.c'] + files))
     self.assertContained(str(count * (count - 1) // 2), self.run_js('a.out.js'))
+
+  @crossplatform
+  @parameterized({
+    '': ([],),
+    'compile_only': (['-c'],),
+  })
+  def test_windows_long_compile_response_file(self, cflags):
+    # Ensure emcc forwards long command lines to clang via a response file
+    # (exceeding Windows' 32767-char CreateProcess limit) and cleans up temp
+    # response files afterwards on all platforms.
+    flags = [f'-DDEFINE_{"A" * 60}_{i}=1' for i in range(500)]
+    assert sum(len(f) for f in flags) > 32767
+    create_file('main.c', f'''
+      #ifndef DEFINE_{"A" * 60}_499
+      #error missing define
+      #endif
+      int main() {{ return 0; }}
+    ''')
+    create_file('compile.rsp', response_file.create_response_file_contents([*flags, *cflags, 'main.c']))
+    os.mkdir('tmpdir')
+    with env_modify({'EMCC_TEMP_DIR': os.path.abspath('tmpdir'), 'EMCC_VERBOSE': '1'}):
+      err = self.run_process([EMCC, '@compile.rsp'], stderr=PIPE).stderr
+    self.assertContained('.rsp.utf-8', err)
+    self.assertEqual(os.listdir('tmpdir'), [])
 
   @crossplatform
   def test_response_file(self):
@@ -14182,7 +14273,6 @@ void foo() {}
     self.do_runf_out_file('unistd/fstatfs.c', cflags=['-sASSERTIONS=2'])
 
   @no_windows("test is Linux-specific")
-  @no_mac("test is Linux-specific")
   @requires_node
   def test_unistd_close_noderawfs(self):
     self.set_setting('NODERAWFS')
@@ -14517,7 +14607,7 @@ int main() {
   def test_unsafe_optimizations(self):
     # Note: Here we use config.NODE_JS (the version of node used by the compiler) rather than the
     # version of node in JS_ENGINES.
-    self.run_process(config.NODE_JS + [path_from_root('dist/unsafe_optimizations.mjs'), '--test'])
+    self.run_process(config.NODE_JS + [shared.js_tool_path('unsafe_optimizations.mjs'), '--test'])
 
   @requires_v8
   def test_extended_const(self):
@@ -14759,7 +14849,6 @@ int main() {
     ''')
     self.do_runf('test_em_js_deps.cpp')
 
-  @no_mac('https://github.com/emscripten-core/emscripten/issues/18175')
   @crossplatform
   def test_stack_overflow(self):
     self.set_setting('STACK_OVERFLOW_CHECK', 1)
@@ -15174,38 +15263,34 @@ throw_tag:
     self.setup_nodefs_test()
     self.do_run(src)
 
-  @parameterized({
-    '': ([],),
-    'wasm2js': (['-sWASM=0', '-Wno-deprecated'],),
-    'wasm2js_fallback': (['-sWASM=2', '-Wno-deprecated'],),
-  })
-  def test_add_js_function(self, args):
+  @also_with_wasm2js
+  def test_add_js_function(self):
     self.set_setting('INVOKE_RUN', 0)
     self.set_setting('WASM_ASYNC_COMPILATION', 0)
     self.set_setting('ALLOW_TABLE_GROWTH')
     self.set_setting('EXPORTED_RUNTIME_METHODS', ['callMain'])
-    self.cflags += args + ['--post-js', test_file('interop/test_add_function_post.js')]
+    self.cflags += ['--post-js', test_file('interop/test_add_function_post.js')]
 
     print('basics')
-    self.do_runf_out_file('interop/test_add_function.cpp')
+    self.do_runf_out_file('interop/test_add_function.c')
 
     print('with ALLOW_TABLE_GROWTH=0')
     self.set_setting('ALLOW_TABLE_GROWTH', 0)
     expected = 'Unable to grow wasm table'
-    if '-sWASM=0' in args:
+    if self.is_wasm2js():
       # in wasm2js the error message doesn't come from the VM, but from our
       # emulation code. when ASSERTIONS are enabled we show a clear message, but
       # in optimized builds we don't waste code size on that, and the JS engine
       # shows a generic error.
       expected = 'wasmTable.grow is not a function'
 
-    self.do_runf('interop/test_add_function.cpp', expected, assert_returncode=NON_ZERO)
+    self.do_runf('interop/test_add_function.c', expected, assert_returncode=NON_ZERO)
 
     print('- with table growth')
     self.set_setting('ALLOW_TABLE_GROWTH')
     # enable costly assertions to verify correct table behavior
     self.set_setting('ASSERTIONS', 2)
-    self.do_runf_out_file('interop/test_add_function.cpp', interleaved_output=False, cflags=['-DGROWTH'])
+    self.do_runf_out_file('interop/test_add_function.c', interleaved_output=False, cflags=['-DGROWTH'])
 
   @parameterized({
     'memory64_wasm_function': (True, True),
@@ -15565,7 +15650,7 @@ addToLibrary({
     self.do_other_test('test_frexp.c')
 
   def test_fcvt(self):
-    self.do_other_test('test_fcvt.cpp')
+    self.do_other_test('test_fcvt.c')
 
   def test_llrint(self):
     self.do_other_test('test_llrint.c')
@@ -16345,6 +16430,25 @@ addToLibrary({
     # install.
     self.assertNotExists('newdir/tools/maint/')
 
+  @crossplatform
+  @parameterized({
+    'x64': ('x64', 'pylauncher.exe'),
+    'arm64': ('arm64', 'pylauncher-arm64.exe'),
+  })
+  def test_create_entry_points(self, arch, expected_exe):
+    outdir = f'entry_points_{arch}'
+    self.run_process([
+      PYTHON,
+      path_from_root('tools/maint/create_entry_points.py'),
+      '--all',
+      f'--arch={arch}',
+      f'--target-dir={outdir}',
+    ])
+    self.assertExists(os.path.join(outdir, 'emcc'))
+    expected = path_from_root('tools/pylauncher', expected_exe)
+    self.assertBinaryEqual(os.path.join(outdir, 'emcc.exe'), expected)
+    self.assertBinaryEqual(os.path.join(outdir, 'test/runner.exe'), expected)
+
   @requires_node
   @also_with_pthreads
   @parameterized({
@@ -16579,14 +16683,14 @@ console.log('OK');'''
     self.assertContained('emcc: warning: USE_PTHREADS is deprecated (prefer the standard -pthread flag). Please open a bug if you have a continuing need for this setting [-Wdeprecated]', err)
 
   def test_setting_sets_validity(self):
-    from tools.settings import (
+    from tools.settings import settings
+    from tools.settings_metadata import (
       COMPILE_ONLY_SETTINGS,
       COMPILE_TIME_SETTINGS,
       EXPERIMENTAL_SETTINGS,
       INTERNAL_SETTINGS,
       JS_ONLY_SETTINGS,
       MEM_SIZE_SETTINGS,
-      settings,
     )
     self.assertTrue(COMPILE_ONLY_SETTINGS <= COMPILE_TIME_SETTINGS)
     setting_names = (
@@ -16597,7 +16701,7 @@ console.log('OK');'''
       | set(EXPERIMENTAL_SETTINGS)
     )
     for name in setting_names:
-      self.assertIn(name, settings.attrs, f"setting '{name}' in tools/settings.py does not exist in settings.js or settings_internal.js")
+      self.assertIn(name, settings.attrs, f"setting '{name}' in tools/settings_metadata.py does not exist in settings.js or settings_internal.js")
 
   def test_cross_origin_storage(self):
     self.run_process([EMCC, test_file('hello_world.c'), '-sCROSS_ORIGIN_STORAGE', '-o', 'hello.js'])

@@ -17,7 +17,7 @@
 var Module = typeof Module !== "undefined" ? Module : {};
 
 // Determine the runtime environment we are in. You can customize this by
-// setting the ENVIRONMENT setting at compile time (see settings.js).
+// setting the ENVIRONMENT setting at compile time.
 const ENVIRONMENT_IS_WEB = true;
 
 const ENVIRONMENT_IS_WORKER = false;
@@ -74,7 +74,7 @@ var err = console.error.bind(console);
 //    site/build/text/docs/api_reference/preamble.js.txt
 // You can also build docs locally as HTML or other formats in site/
 // An online HTML version (which may be of a different version of Emscripten)
-//    is up at http://kripken.github.io/emscripten-site/docs/api_reference/preamble.js.html
+//    is up at https://emscripten.org/docs/api_reference/preamble.js.html
 var wasmBinary;
 
 // Wasm globals

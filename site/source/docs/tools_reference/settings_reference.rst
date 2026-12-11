@@ -117,7 +117,7 @@ value must be large enough for the program's requirements. If
 assertions are on, we will assert on not exceeding this, otherwise,
 it will fail silently.
 
-Default value: 64*1024
+Default value: 64kb
 
 .. _malloc:
 
@@ -149,7 +149,7 @@ is usually worth the extra size. dlmalloc is also a good choice if you want
 the extra security checks it does (such as noticing metadata corruption in
 its internal data structures, which emmalloc does not do).
 
-Default value: "dlmalloc"
+Default value: 'dlmalloc'
 
 .. _aborting_malloc:
 
@@ -193,7 +193,7 @@ your program's memory to independently grow. In most cases we recommend using
 this setting rather than `INITIAL_MEMORY`. However, this setting does not work
 for imported memories (e.g. when dynamic linking is used).
 
-Default value: 16777216
+Default value: 16mb
 
 .. _initial_memory:
 
@@ -242,7 +242,7 @@ To use more than 2GB, set this to something higher, like 4GB.
 
 (This option was formerly called WASM_MEM_MAX and BINARYEN_MEM_MAX.)
 
-Default value: 2147483648
+Default value: 2gb
 
 .. _allow_memory_growth:
 
@@ -278,7 +278,7 @@ to reduce performance hiccups coming from memory resize, and the smaller
 this value is, the more memory is conserved, at the performance of more
 stuttering when the heap grows. (profiled to be on the order of ~20 msecs)
 
-Default value: 0.20
+Default value: 0.2
 
 .. _memory_growth_geometric_cap:
 
@@ -290,7 +290,7 @@ this value to constrain the geometric grow to not exceed a specific rate.
 Pass MEMORY_GROWTH_GEOMETRIC_CAP=0 to disable the cap and allow unbounded
 size increases.
 
-Default value: 96*1024*1024
+Default value: 96mb
 
 .. _memory_growth_linear_step:
 
@@ -685,7 +685,7 @@ GL_MAX_TEMP_BUFFER_SIZE
 
 How large GL emulation temp buffers are
 
-Default value: 2097152
+Default value: 2mb
 
 .. _gl_unsafe_opts:
 
@@ -1031,7 +1031,7 @@ ones we identify at runtime using ``ENVIRONMENT_IS_*``. Specifically:
 Note that by default we do not include the 'shell' environment since direct
 usage of d8, spidermonkey and jsc is extremely rare.
 
-Default value: ['web', 'webview', 'worker', 'node']
+Default value: [web,webview,worker,node]
 
 .. _lz4:
 
@@ -1236,7 +1236,7 @@ info. This must be large enough to store the call stack and locals. If it is
 too small, you will see a wasm trap due to executing an "unreachable"
 instruction. In that case, you should increase this size.
 
-Default value: 4096
+Default value: 4kb
 
 .. _asyncify_remove:
 
@@ -1467,7 +1467,7 @@ In addition to the default symbols, the following are also available:
 - wasmMemory
 - wasmBinary
 
-Default value: (multi-line value, see settings.js)
+Default value: [ENVIRONMENT,arguments,canvas,dynamicLibraries,elementPointerLock,instantiateWasm,locateFile,monitorRunDependencies,noExitRuntime,noInitialRun,onAbort,onExit,onRuntimeInitialized,postRun,preInit,preRun,print,printErr,setStatus,statusMessage,stderr,stdin,stdout,thisProgram,wasm,websocket]
 
 .. _case_insensitive_fs:
 
@@ -2014,14 +2014,6 @@ WASM
 Whether to use compile code to WebAssembly. Set this to 0 to compile to JS
 instead of wasm (deprecated).
 
-Specify -sWASM=2 to target both WebAssembly and JavaScript at the same time
-(deprecated). In that build mode, two files a.wasm and a.wasm.js are produced,
-and at runtime the WebAssembly file is loaded if browser/shell supports it.
-Otherwise the .wasm.js fallback will be used.
-
-If WASM=2 is enabled and the browser fails to compile the WebAssembly module,
-the page will be reloaded in Wasm2JS mode.
-
 Default value: 1
 
 .. _standalone_wasm:
@@ -2092,7 +2084,7 @@ A comma-separated list of extra passes to run in the binaryen optimizer.
 Setting this does not override/replace the default passes. It is appended at
 the end of the list of passes.
 
-Default value: ""
+Default value: ''
 
 .. _wasm_async_compilation:
 
@@ -2442,7 +2434,7 @@ Formats to support in SDL2_mixer. Valid values: ogg, mp3, mod, mid
 
 .. note:: Applicable during both linking and compilation
 
-Default value: ["ogg"]
+Default value: [ogg]
 
 .. _use_sqlite3:
 
@@ -2735,7 +2727,7 @@ If you are using PROXY_TO_PTHREAD with OFFSCREENCANVAS_SUPPORT, then specify
 here a comma separated list of CSS ID selectors to canvases to proxy over
 to the pthread at program startup, e.g. '#canvas1, #canvas2'.
 
-Default value: "#canvas"
+Default value: '#canvas'
 
 .. _offscreen_framebuffer:
 
@@ -3467,7 +3459,7 @@ Explicit HTTPS origin list — restricted to those origins only::
 
 Mixing ``'*'`` with explicit origins is a link-time error.
 
-Default value: ['*']
+Default value: [*]
 
 .. _fake_dylibs:
 
@@ -3516,7 +3508,6 @@ these settings please open a bug (or reply to one of the existing bugs).
  - ``MEMORY64``: prefer the standard -m64 or --target=wasm64 flags
  - ``SOCKET_WEBRTC``: under consideration for removal (https://github.com/emscripten-core/emscripten/issues/27366)
  - ``WASM=0``: under consideration for removal (https://github.com/emscripten-core/emscripten/issues/27608)
- - ``WASM=2``: under consideration for removal (https://github.com/emscripten-core/emscripten/issues/27608)
  - ``MEMORY64=2``: under consideration for removal (https://github.com/emscripten-core/emscripten/issues/27952)
 
 .. _legacy-settings:
@@ -3598,7 +3589,7 @@ for backwards compatibility with older versions:
  - ``EXTRA_EXPORTED_RUNTIME_METHODS``: No longer supported, use EXPORTED_RUNTIME_METHODS (Valid values: [[]])
  - ``SUPPORT_ERRNO``: No longer supported (Valid values: [0])
  - ``DEMANGLE_SUPPORT``: No longer supported (Valid values: [0])
- - ``MAYBE_WASM2JS``: No longer supported (use -sWASM=2) (Valid values: [0])
+ - ``MAYBE_WASM2JS``: No longer supported (Valid values: [0])
  - ``HEADLESS``: No longer supported, use headless browsers or Node.js with JSDOM (Valid values: [0])
  - ``USE_OFFSET_COVERTER``: No longer supported, not needed with modern v8 versions (Valid values: [0])
  - ``ASYNCIFY_LAZY_LOAD_CODE``: No longer supported (Valid values: [0])

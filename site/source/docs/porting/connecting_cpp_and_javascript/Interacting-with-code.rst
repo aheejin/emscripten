@@ -94,8 +94,7 @@ The first parameter is the name of the function to be wrapped, the second is
 the return type of the function (or a JavaScript `null` value if there isn't one), and the third is an array of parameter
 types (which may be omitted if there are no parameters). The types are:
 
-- ``"number"``: a JavaScript number corresponding to a C integer, float, or
-  general pointer.
+- ``"number"``: a JavaScript number corresponding to a C integer or float.
 - ``"string"``: a JavaScript string that corresponds to a C ``char*`` that
   represents a string.
 - ``"array"``: a JavaScript array or typed array that corresponds to a C array.
@@ -245,7 +244,7 @@ The parameters you pass to and receive from functions need to be primitive value
   - JavaScript string ``someString`` can be converted to a ``char *`` using ``ptr = stringToNewUTF8(someString)``.
 
     .. note:: The conversion to a pointer allocates memory, which needs to be
-      freed up via a call to ``free(ptr)`` afterwards (``_free`` in JavaScript side) -
+      freed up via a call to ``free(ptr)`` afterwards (``_free`` in JavaScript side).
   - ``char *`` received from C/C++ can be converted to a JavaScript string using :js:func:`UTF8ToString`.
 
     There are other convenience functions for converting strings and encodings
@@ -265,10 +264,10 @@ running the script using :c:func:`emscripten_run_script` or writing
 The most direct, but slightly slower, way is to use
 :c:func:`emscripten_run_script`. This effectively runs the specified
 JavaScript code from C/C++ using ``eval()``. For example, to call the
-browser's ``alert()`` function with the text 'hi', you would call the
-following JavaScript:
+browser's ``alert()`` function with the text 'hi', you would write the
+following C code:
 
-.. code-block:: javascript
+.. code-block:: c
 
    emscripten_run_script("alert('hi')");
 
@@ -352,7 +351,7 @@ See the :c:macro:`emscripten.h docs <EM_ASM>` for more details.
      which are the input values (this is how C macros work).
    - clang-format may clobber Javascript constructions, such as ``=>``
      turning to ``= >``. To avoid this, add to your ``.clang-format``:
-     ``WhitespaceSensitiveMacros: ['EM_ASM', 'EM_JS', 'EM_ASM_INT', 'EM_ASM_DOUBLE', 'EM_ASM_PTR', 'MAIN_THREAD_EM_ASM', 'MAIN_THREAD_EM_ASM_INT', 'MAIN_THREAD_EM_ASM_DOUBLE', 'MAIN_THREAD_EM_ASM_DOUBLE', 'MAIN_THREAD_ASYNC_EM_ASM']``.
+     ``WhitespaceSensitiveMacros: ['EM_ASM', 'EM_JS', 'EM_ASM_INT', 'EM_ASM_DOUBLE', 'EM_ASM_PTR', 'MAIN_THREAD_EM_ASM', 'MAIN_THREAD_EM_ASM_INT', 'MAIN_THREAD_EM_ASM_DOUBLE', 'MAIN_THREAD_EM_ASM_PTR', 'MAIN_THREAD_ASYNC_EM_ASM', 'EM_ASYNC_JS']``.
      Or, turn `clang-format off`_ by writing ``// clang-format off``
      before the ``EM_ASM`` section and ``// clang-format on`` after it.
 
@@ -485,7 +484,7 @@ output file. For the example above this code will be emitted.
 .. code-block:: javascript
 
      function _good_02() {
-       _good_o2 = document.querySelector.bind(document);
+       _good_02 = document.querySelector.bind(document);
      }
 
      function _good_03() {
@@ -541,9 +540,9 @@ various methods to the functions we actually want.
     method_01: function() {},
     method_01__deps: ['$method_support'],
     method_02: function() {},
-    method_01__deps: ['$method_support'],
+    method_02__deps: ['$method_support'],
     method_03: function() {},
-    method_01__deps: ['$method_support'],
+    method_03__deps: ['$method_support'],
    });
 
 Another option is to put most of your code in an object, not
@@ -578,9 +577,9 @@ a function,
     method_01: function() {},
     method_01__deps: ['$method_support'],
     method_02: function() {},
-    method_01__deps: ['$method_support'],
+    method_02__deps: ['$method_support'],
     method_03: function() {},
-    method_01__deps: ['$method_support'],
+    method_03__deps: ['$method_support'],
    });
 
 
@@ -642,7 +641,7 @@ function pointer. Passing that integer to C code then lets it call that value
 as a function pointer, and the JavaScript function you sent to ``addFunction``
 will be called.
 
-See `test/interop/test_add_function.cpp`_ (run by ``test_add_js_function`` in
+See `test/interop/test_add_function.c`_ (run by ``test_add_js_function`` in
 `test/test_other.py`_) for an example.
 
 You should build with ``-sALLOW_TABLE_GROWTH`` to allow new functions to be
@@ -888,9 +887,8 @@ you can give it a try. See `Emnapi documentation`_ for more details.
 .. _src/utility.mjs: https://github.com/emscripten-core/emscripten/blob/main/src/utility.mjs
 .. _src/jsifier.mjs: https://github.com/emscripten-core/emscripten/blob/main/src/jsifier.mjs
 .. _test_jslib: https://github.com/emscripten-core/emscripten/blob/7.0.1/test/test_core.py#L6472
-.. _tools/system_libs.py: https://github.com/emscripten-core/emscripten/blob/main/tools/system_libs.py
 .. _lib\*.js: https://github.com/emscripten-core/emscripten/tree/main/src/lib
-.. _test/interop/test_add_function.cpp: https://github.com/emscripten-core/emscripten/blob/main/test/interop/test_add_function.cpp
+.. _test/interop/test_add_function.c: https://github.com/emscripten-core/emscripten/blob/main/test/interop/test_add_function.c
 .. _test/test_other.py: https://github.com/emscripten-core/emscripten/blob/main/test/test_other.py
 .. _test/core/test_utf.c: https://github.com/emscripten-core/emscripten/blob/main/test/core/test_utf.c
 .. _test/core/test_getValue_setValue.cpp: https://github.com/emscripten-core/emscripten/blob/main/test/core/test_getValue_setValue.cpp
