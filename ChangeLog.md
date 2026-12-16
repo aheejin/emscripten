@@ -20,11 +20,17 @@ See docs/process.md for more on how version tagging works.
 
 7.0.6 (in development)
 ----------------------
+- Removed support for `-sWASM=2` (dual Wasm + wasm2js fallback output).
+  `-sWASM=2` was marked as deprecated in 6.0.10 (#27655). (See #27608)
+- mimalloc was updated to 3.7.2. (#28469)
+- Settings are now described in `settings.toml` rather than `settings.js`.
+  This should not users but may require updates to documentation. (#28488)
+- `tools/wasm-sourcemap.py` was renamed to `tools/wasm_sourcemap.py` to make
+  it importable from Python. (#28668)
+- `-sINLINING_LIMIT` was marked as deprecated. (#28677)
 
 7.0.5 - 12/11/26
 ----------------
-- Removed support for `-sWASM=2` (dual Wasm + wasm2js fallback output).
-  `-sWASM=2` was marked as deprecated in 6.0.10 (#27655). (See #27608)
 - emrun now listens only on `127.0.0.1` by default, instead of on all network
   interfaces. Pass the new `--public` flag (a shorthand for
   `--hostname 0.0.0.0`) to make the web server accessible from other computers

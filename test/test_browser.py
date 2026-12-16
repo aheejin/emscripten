@@ -1488,7 +1488,7 @@ window.close = () => {
   def test_sdl_ogl_proc_alias(self):
     copy_asset('browser/screenshot.png')
     self.reftest('test_sdl_ogl_proc_alias.c', 'screenshot-gray-purple.png', reference_slack=1,
-                 cflags=['-O2', '-g2', '-sINLINING_LIMIT', '--preload-file', 'screenshot.png', '-sLEGACY_GL_EMULATION', '-sGL_ENABLE_GET_PROC_ADDRESS', '--use-preload-plugins', '-lSDL', '-lGL'])
+                 cflags=['-O2', '-g2', '--preload-file', 'screenshot.png', '-sLEGACY_GL_EMULATION', '-sGL_ENABLE_GET_PROC_ADDRESS', '--use-preload-plugins', '-lSDL', '-lGL'])
 
   @requires_graphics_hardware
   def test_sdl_fog_simple(self):
@@ -5208,6 +5208,8 @@ Module["preRun"] = () => {
     self.btest('wasm_worker/cancel_all_wait_asyncs_at_address.c', expected='1', cflags=['-sWASM_WORKERS'])
 
   # Tests emscripten_lock_init(), emscripten_lock_waitinf_acquire() and emscripten_lock_release()
+  # Chrome 110-114 miscompile the wasm atomic.wait instructions in the Liftoff baseline compiler.
+  @requires_chrome_version(115, 'https://crbug.com/1432453')
   @also_with_minimal_runtime
   def test_wasm_worker_lock_waitinf(self):
     self.btest('wasm_worker/lock_waitinf_acquire.c', expected='0', cflags=['-sWASM_WORKERS'])

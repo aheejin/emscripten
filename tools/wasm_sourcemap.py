@@ -30,14 +30,14 @@ LLVM_CXXFILT = shared.llvm_tool_path('llvm-cxxfilt')
 
 EMSCRIPTEN_PREFIX = utils.normalize_path(utils.path_from_root())
 
-logger = logging.getLogger('wasm-sourcemap')
+logger = logging.getLogger('wasm_sourcemap')
 
 # FIXME: Generate Scopes info
 generate_scopes = False
 
 
 def parse_args(args):
-  parser = argparse.ArgumentParser(prog='wasm-sourcemap.py', description=__doc__)
+  parser = argparse.ArgumentParser(prog='wasm_sourcemap.py', description=__doc__)
   parser.add_argument('wasm', help='wasm file')
   parser.add_argument('-o', '--output', help='output source map')
   parser.add_argument('-p', '--prefix', nargs='*', help='replace source debug filename prefix for source map', default=[])
@@ -161,8 +161,10 @@ def encode_uint_var(n):
 
 def append_source_mapping(wasm, url):
   logger.debug('Append sourceMappingURL section')
-  section_name = "sourceMappingURL"
-  section_content = encode_uint_var(len(section_name)) + section_name.encode() + encode_uint_var(len(url)) + url.encode()
+  section_name = b'sourceMappingURL'
+  # Wasm names are prefixed with their length in UTF-8 bytes, not characters.
+  url = url.encode('utf-8')
+  section_content = encode_uint_var(len(section_name)) + section_name + encode_uint_var(len(url)) + url
   return wasm + encode_uint_var(0) + encode_uint_var(len(section_content)) + section_content
 
 
