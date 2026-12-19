@@ -5,14 +5,22 @@
 
 import json
 import os
+import re
 import struct
 
-from common import RunnerCore, create_file, is_bitcode, path_from_root, test_file
+from common import (
+  RunnerCore,
+  create_file,
+  exe_path_from_root,
+  is_bitcode,
+  path_from_root,
+  test_file,
+)
 from decorators import parameterized
 
 from tools import building, emsymbolizer, utils, wasm_sourcemap, webassembly
 from tools.link import binary_encode
-from tools.utils import read_file, write_binary, write_file
+from tools.utils import read_binary, read_file, write_binary, write_file
 
 
 class internals(RunnerCore):
@@ -23,6 +31,45 @@ class internals(RunnerCore):
     write_binary('a.wasm', wasm_sourcemap.append_source_mapping(webassembly.MAGIC + webassembly.VERSION, url))
     with webassembly.Module('a.wasm') as module:
       self.assertEqual(module.get_sourceMappingURL(), url)
+
+  def test_wasm_sourcemap_strip(self):
+    foo_wasm = test_file('other/wasm_sourcemap/foo.wasm')
+    orig_bytes = read_binary(foo_wasm)
+    stripped_bytes = wasm_sourcemap.strip_debug_sections(orig_bytes)
+    write_binary('stripped.wasm', stripped_bytes)
+
+    with webassembly.Module(foo_wasm) as orig:
+      orig_custom = [s.name for s in orig.sections() if s.type == webassembly.SecType.CUSTOM]
+      orig_non_custom = [(s.type, orig_bytes[s.offset:s.offset + s.size])
+                         for s in orig.sections() if s.type != webassembly.SecType.CUSTOM]
+    self.assertTrue(any(n.startswith('.debug_') for n in orig_custom))
+    self.assertIn('name', orig_custom)
+    self.assertTrue(orig_non_custom)
+
+    with webassembly.Module('stripped.wasm') as stripped:
+      stripped_custom = [s.name for s in stripped.sections() if s.type == webassembly.SecType.CUSTOM]
+      stripped_non_custom = [(s.type, stripped_bytes[s.offset:s.offset + s.size])
+                             for s in stripped.sections() if s.type != webassembly.SecType.CUSTOM]
+    self.assertEqual(stripped_custom, ['name'])
+    self.assertEqual(stripped_non_custom, orig_non_custom)
+
+    # Also verify linking, sourceMappingURL, and reloc..debug_* sections are stripped
+    def make_custom_section(name, payload=b'\x00'):
+      name_bytes = name.encode('utf-8')
+      body = webassembly.to_leb(len(name_bytes)) + name_bytes + payload
+      return b'\x00' + webassembly.to_leb(len(body)) + body
+
+    synthetic = (
+      webassembly.MAGIC + webassembly.VERSION
+      + make_custom_section('linking')
+      + make_custom_section('sourceMappingURL')
+      + make_custom_section('reloc..debug_info')
+      + make_custom_section('.debug_line')
+      + make_custom_section('producers')
+    )
+    write_binary('synthetic_stripped.wasm', wasm_sourcemap.strip_debug_sections(synthetic))
+    with webassembly.Module('synthetic_stripped.wasm') as mod:
+      self.assertEqual([s.name for s in mod.sections() if s.type == webassembly.SecType.CUSTOM], ['producers'])
 
   def test_wasm_sourcemap_line_zero(self):
     # code at DWARF line 0 should map to no location, not to the row before it
@@ -56,6 +103,45 @@ console.log(JSON.stringify([0x14, 0x18, 0x1c, 0x20].map((pc) => sm.lookup(pc))))
       None,
       {'file': 'a.c', 'line': 6, 'column': 1},
     ])
+
+  def test_emsymbolizer_sourcemap_errors(self):
+    def write_map(name, mappings):
+      create_file(name, json.dumps({
+        'version': 3,
+        'sources': ['a.c'],
+        'names': [],
+        'mappings': mappings,
+      }))
+
+    # Empty mappings and empty comma-separated segments should parse cleanly
+    write_map('empty.map', '')
+    sm = emsymbolizer.WasmSourceMap()
+    sm.parse('empty.map')
+    self.assertEqual(sm.offsets, [])
+    self.assertEqual(sm.mappings, {})
+    self.assertIsNone(sm.lookup(0))
+
+    write_map('empty_seg.map', ',CAAA,')
+    sm = emsymbolizer.WasmSourceMap()
+    sm.parse('empty_seg.map')
+    self.assertEqual(sm.offsets, [1])
+
+    # Invalid characters (including '=' padding) and truncated VLQ sequences
+    # should raise emsymbolizer.Error (and exit cleanly via CLI)
+    emsymbolizer_cli = exe_path_from_root('emsymbolizer')
+    create_file('empty.wasm', b'\x00asm\x01\x00\x00\x00', binary=True)
+    for name, mappings, expected_msg in [
+      ('badchar.map', '!', 'Invalid character (!) in VLQ'),
+      ('eq.map', '=', 'Invalid character (=) in VLQ'),
+      ('truncated.map', 'g', 'Truncated VLQ sequence'),
+      ('truncated_multi.map', 'Ag', 'Truncated VLQ sequence'),
+    ]:
+      write_map(name, mappings)
+      sm = emsymbolizer.WasmSourceMap()
+      with self.assertRaisesRegex(emsymbolizer.Error, re.escape(expected_msg)):
+        sm.parse(name)
+      err = self.expect_fail([emsymbolizer_cli, '-s', 'sourcemap', '-f', name, 'empty.wasm', '0'])
+      self.assertContained(expected_msg, err)
 
   def test_wasm_sourcemap_extract_comp_dir_map(self):
     def test(dump_file):

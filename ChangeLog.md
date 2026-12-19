@@ -28,6 +28,14 @@ See docs/process.md for more on how version tagging works.
 - `tools/wasm-sourcemap.py` was renamed to `tools/wasm_sourcemap.py` to make
   it importable from Python. (#28668)
 - `-sINLINING_LIMIT` was marked as deprecated. (#28677)
+- Embind: rvalue arguments of `val` calls (`operator()`, `call`, `new_`) and of
+  the `val` constructor, and objects returned by value from bound functions and
+  getters, are now moved instead of copied, so move-only types can be used.
+  (#28636)
+- Added `emscripten_dns_lookup_promise`, an asynchronous variant of
+  `getaddrinfo` completing through an `em_promise_t`, so a real DNS lookup
+  under `-sNODERAWSOCKETS` can be awaited without blocking from any stack.
+  (#27881)
 
 7.0.5 - 12/11/26
 ----------------
