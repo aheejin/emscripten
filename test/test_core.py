@@ -8629,6 +8629,13 @@ int main() {
 
     self.do_runf('main.c', 'HelloWorld!99')
 
+  @no_wasm2js('returning an i64 from JS depends on WASM_BIGINT, which is not compatible with wasm2js')
+  @with_asyncify_and_jspi
+  def test_async_return_types(self):
+    # Asynchronous JS library functions with different return types, each
+    # suspending in turn.
+    self.do_core_test('test_asyncify_return_types.c', cflags=['--js-library', test_file('core/test_asyncify_return_types.js')])
+
   @with_asyncify_and_jspi
   def test_async_loop(self):
     create_file('main.c', r'''
@@ -10095,12 +10102,22 @@ NODEFS is no longer included by default; build with -lnodefs.js
     self.run_process([EMCC, '-c', test_file('core/test_main_reads_args_real.c'), '-o', 'real.o'] + self.get_cflags(compile_only=True))
     self.do_core_test('test_main_reads_args.c', cflags=['real.o'], regex=True)
 
+  def test_getaddrinfo_reused_memory(self):
+    # getaddrinfo() must write the pointers in the list it allocates in full,
+    # also where malloc() returns memory that held other data.
+    self.do_core_test('test_getaddrinfo_reused_memory.c')
+
   def test_dns_lookup_async(self):
     self.do_runf('sockets/test_dns_async.c', 'done\n', cflags=['-sEXIT_RUNTIME'])
 
   @requires_node
   def test_promise(self):
     self.do_core_test('test_promise.c')
+
+  def test_promise_negative_result(self):
+    # A promise callback can settle its promise with a negative intptr_t in
+    # `*result`, which the next callback must receive unchanged.
+    self.do_core_test('test_promise_negative_result.c')
 
   @with_asyncify_and_jspi
   def test_promise_await(self):
